@@ -78,20 +78,23 @@ const norm = t => ({ id:t.id, s:t.symbol || '?', n:(t.name || '').trim(), icon:t
   pc5:t.stats5m?.priceChange ?? null, pc1:t.stats1h?.priceChange ?? null, v1:vol(t.stats1h),
   ca:Date.parse(t.firstPool?.createdAt || t.createdAt) || 0, g:t.graduatedAt ? Date.parse(t.graduatedAt) : 0,
   lp:t.launchpad || '', tw:url(t.twitter), web:url(t.website) });
-const req = (p, ms = 7000, body) => {
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const req = (p, ms = 7000, body, tries = 1) => {
   const c = new AbortController(); const k = setTimeout(() => c.abort(), ms);
   const o = body ? { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body), signal:c.signal } : { signal:c.signal };
-  return fetch(p.startsWith('http') ? p : API + p, o).then(async r => { const j = await r.json().catch(() => null); if (!r.ok) throw new Error(j?.error || j?.message || 'Request failed (' + r.status + ')'); return j; })
-    .finally(() => clearTimeout(k));
+  return fetch(p.startsWith('http') ? p : API + p, o).then(async r => {
+    if (r.status === 429 && tries > 0) { clearTimeout(k); await wait(1600); return req(p, ms, body, tries - 1); }
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(r.status === 429 ? 'busy' : (j?.error || j?.message || 'Request failed (' + r.status + ')'));
+    return j; }).finally(() => clearTimeout(k));
 };
 const known = new Map();
 async function load() {
-  const paths = ['/tokens/v2/toptrending/5m?limit=100', '/tokens/v2/toptrending/1h?limit=100',
-                 '/tokens/v2/toptraded/1h?limit=100', '/tokens/v2/recent?limit=100'];
-  const [a, b, c, d] = await Promise.all(paths.map(p => req(p).catch(() => null)));
+  const paths = ['/tokens/v2/toptrending/1h?limit=100', '/tokens/v2/toptraded/1h?limit=100', '/tokens/v2/recent?limit=100'];
+  const [b, c, d] = await Promise.all(paths.map(p => req(p, 7000, null, 0).catch(() => null)));
   if (!b && !d) throw new Error('offline');
   const pool = new Map();
-  [a, b, c, d].forEach(l => Array.isArray(l) && l.forEach(t => { if (t && t.id && !pool.has(t.id)) pool.set(t.id, norm(t)); }));
+  [b, c, d].forEach(l => Array.isArray(l) && l.forEach(t => { if (t && t.id && !pool.has(t.id)) pool.set(t.id, norm(t)); }));
   pool.forEach((t, id) => known.set(id, t));
   const all = [...pool.values()], now = Date.now();
   return {
@@ -267,7 +270,7 @@ function mount(o) {
       rv.textContent = out == null ? '—' : sell ? '≈ ' + fmt.sol(out) + ' SOL' : '≈ ' + fmt.tok(out) + ' ' + t.s;
       im.textContent = impact != null && !isNaN(impact) ? impact.toFixed(2) + '%' : 'estimate';
       if (sell && out != null) fees(out * OTHER);
-    }, 300);
+    }, 450);
   }
   function btn(state) {
     const b = $('buy'); if (!b) return;
@@ -316,7 +319,9 @@ function mount(o) {
       setTimeout(loadBal, 2500); setTimeout(loadBal, 9000);
     } catch (e) {
       const m = String(e?.message || e);
-      note(/reject|cancel|denied|declin|User/i.test(m) ? 'Cancelled in your wallet. Nothing was sent.' : /Failed to fetch|NetworkError|abort|Load failed/i.test(m) ? 'Could not reach Jupiter. Check your connection and try again.' : m);
+      note(/reject|cancel|denied|declin|User/i.test(m) ? 'Cancelled in your wallet. Nothing was sent.'
+         : /busy|Too many/i.test(m) ? 'Jupiter is busy for a moment. Wait a few seconds and try again.'
+         : /Failed to fetch|NetworkError|abort|Load failed/i.test(m) ? 'Could not reach Jupiter. Check your connection and try again.' : m);
     } finally { busy = false; btn(); }
   }
 
@@ -474,7 +479,7 @@ function mount(o) {
     else if (sel) { $('oCoin').innerHTML = o.coin(sel, meta); document.querySelectorAll(`[data-id="${CSS.escape(sel.id)}"]`).forEach(e => e.classList.add('sel')); }
   });
   renderSet(); renderSaved(); renderSide(); go(); getSol();
-  setInterval(() => { if (!document.hidden) go(); }, 10000);
+  setInterval(() => { if (!document.hidden) go(); }, 12000);
   setInterval(getSol, 60000);
   setInterval(() => { if (!document.hidden && wallet.pk) loadBal(); }, 30000);
   setTimeout(() => connect(true), 400);
