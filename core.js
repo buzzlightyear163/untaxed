@@ -6,7 +6,7 @@
 const API = 'https://lite-api.jup.ag';
 const SOL = 'So11111111111111111111111111111111111111112';
 const OTHER = 0.01; // what a typical terminal takes per trade (~1%)
-const CFG = Object.assign({ ca: '', x: '', rpc: 'https://api.mainnet-beta.solana.com' }, window.UT_CONFIG || {});
+const CFG = Object.assign({ ca: '', x: '', rpc: 'https://solana-rpc.publicnode.com' }, window.UT_CONFIG || {});
 
 /* Snapshot of the real Jupiter feed (30 Dec 2026, 11:45 UTC).
    Only shown if the live feed can't be reached, and labelled as a snapshot. */
